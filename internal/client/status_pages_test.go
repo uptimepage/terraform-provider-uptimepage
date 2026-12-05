@@ -346,6 +346,45 @@ func TestCreateSection_OmitsAnUnsetHeading(t *testing.T) {
 	}
 }
 
+func TestCreateSection_SendsTheMemberDisplay(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if string(body) != `{"group_id":"g1","member_display":"hidden"}` {
+			t.Errorf("body = %s", body)
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"id":"s1","group_id":"g1","group_name":"dns","heading":null,"member_display":"hidden","members":["t1"],"left_off":0,"created_at":"2026-10-29T00:00:00Z"}`))
+	}))
+	defer srv.Close()
+
+	c := New(srv.URL, "tok", "", srv.Client())
+	got, err := c.CreateSection(context.Background(), "p1", NewStatusPageSection{GroupID: "g1", MemberDisplay: MemberDisplayHidden})
+	if err != nil {
+		t.Fatalf("CreateSection: %v", err)
+	}
+	if got.MemberDisplay != MemberDisplayHidden {
+		t.Errorf("decoded = %+v", got)
+	}
+}
+
+func TestUpdateSection_SendsTheMemberDisplay(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if string(body) != `{"heading":"DNS","member_display":"collapsed"}` {
+			t.Errorf("body = %s", body)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	c := New(srv.URL, "tok", "", srv.Client())
+	heading := "DNS"
+	err := c.UpdateSection(context.Background(), "p1", "s1", StatusPageSectionUpdate{Heading: &heading, MemberDisplay: MemberDisplayCollapsed})
+	if err != nil {
+		t.Fatalf("UpdateSection: %v", err)
+	}
+}
+
 // A null heading goes back to the group's name; omitting it would not parse
 // as a change.
 func TestUpdateSection_SendsANullHeading(t *testing.T) {

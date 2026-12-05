@@ -56,6 +56,18 @@ func (d *monitorGroupDataSource) Schema(_ context.Context, _ datasource.SchemaRe
 				Computed:    true,
 				Description: "Whether the group pages as one.",
 			},
+			"down_rule": dschema.StringAttribute{
+				Computed:    true,
+				Description: "When the group is down: `count`, with at least `down_count` members failing, or `all`.",
+			},
+			"down_count": dschema.Int64Attribute{
+				Computed:    true,
+				Description: "Members that must fail under `count`.",
+			},
+			"below_rule_notice": dschema.BoolAttribute{
+				Computed:    true,
+				Description: "Whether the group's channels are told when a member fails below the rule.",
+			},
 			"renotify_interval_secs": dschema.Int64Attribute{Computed: true},
 			"alert_again":            dschema.BoolAttribute{Computed: true},
 			"tags": dschema.SetAttribute{
@@ -74,6 +86,9 @@ type monitorGroupDataModel struct {
 	Name                 types.String `tfsdk:"name"`
 	ID                   types.String `tfsdk:"id"`
 	AlertAsOne           types.Bool   `tfsdk:"alert_as_one"`
+	DownRule             types.String `tfsdk:"down_rule"`
+	DownCount            types.Int64  `tfsdk:"down_count"`
+	BelowRuleNotice      types.Bool   `tfsdk:"below_rule_notice"`
 	RenotifyIntervalSecs types.Int64  `tfsdk:"renotify_interval_secs"`
 	AlertAgain           types.Bool   `tfsdk:"alert_again"`
 	Tags                 types.Set    `tfsdk:"tags"`
@@ -100,6 +115,9 @@ func (d *monitorGroupDataSource) Read(ctx context.Context, req datasource.ReadRe
 			Name:                 cfg.Name,
 			ID:                   types.StringValue(g.ID),
 			AlertAsOne:           types.BoolValue(g.AlertAsOne),
+			DownRule:             optStringOrNull(g.DownRule),
+			DownCount:            downCountFromWire(g.DownCount),
+			BelowRuleNotice:      fromOptBool(g.BelowRuleNotice),
 			RenotifyIntervalSecs: types.Int64Value(int64(g.RenotifyIntervalSecs)),
 			AlertAgain:           types.BoolValue(g.AlertAgain),
 			Tags:                 stringsToSet(ctx, g.Tags, &resp.Diagnostics),

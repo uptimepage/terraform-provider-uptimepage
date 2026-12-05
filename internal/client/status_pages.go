@@ -226,26 +226,40 @@ func (c *Client) RemoveComponent(ctx context.Context, pageID, targetID string) e
 
 // --- sections (a monitor group shown on a page) ---
 
+// Values of a section's `member_display`.
+const (
+	MemberDisplayShown     = "shown"
+	MemberDisplayCollapsed = "collapsed"
+	MemberDisplayHidden    = "hidden"
+)
+
 // StatusPageSection is the read shape of a group shown on a page. Its members
-// are the group's monitors, kept in step with the group by the server.
+// are the group's monitors, kept in step with the group by the server. A
+// server that predates the member display leaves it empty.
 type StatusPageSection struct {
-	ID      string  `json:"id"`
-	GroupID string  `json:"group_id"`
-	Heading *string `json:"heading,omitempty"`
+	ID            string  `json:"id"`
+	GroupID       string  `json:"group_id"`
+	Heading       *string `json:"heading,omitempty"`
+	MemberDisplay string  `json:"member_display"`
 	// Members the plan's public component limit keeps off the page.
 	LeftOff uint32 `json:"left_off"`
 }
 
 // NewStatusPageSection is the POST body. A nil heading shows the group's name.
+// An empty member display is left out: the server's default applies, and a
+// server that predates the setting refuses the key.
 type NewStatusPageSection struct {
-	GroupID string  `json:"group_id"`
-	Heading *string `json:"heading,omitempty"`
+	GroupID       string  `json:"group_id"`
+	Heading       *string `json:"heading,omitempty"`
+	MemberDisplay string  `json:"member_display,omitempty"`
 }
 
 // StatusPageSectionUpdate is the PATCH body; a nil heading marshals to null,
-// which goes back to the group's name.
+// which goes back to the group's name. An empty member display keeps the
+// stored one.
 type StatusPageSectionUpdate struct {
-	Heading *string `json:"heading"`
+	Heading       *string `json:"heading"`
+	MemberDisplay string  `json:"member_display,omitempty"`
 }
 
 func sectionsPath(pageID string) string {

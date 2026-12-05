@@ -17,6 +17,18 @@ resource "uptimepage_monitor_group" "dns" {
   tags                   = ["dns", "p0"]
 }
 
+# Four nameservers answer for the domain, so one of them failing is not yet an
+# outage. The group is down, and pages, only when every one fails; below that
+# its channels get a notice. For a quorum use down_rule = "count" with
+# down_count.
+resource "uptimepage_monitor_group" "nameservers" {
+  name              = "example.com nameservers"
+  alert_as_one      = true
+  alerts            = [{ channel_id = uptimepage_notification_channel.ops.id }]
+  down_rule         = "all"
+  below_rule_notice = true
+}
+
 resource "uptimepage_target" "ns" {
   name     = "example.com NS"
   interval = 300

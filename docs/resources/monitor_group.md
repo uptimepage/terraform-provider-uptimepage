@@ -32,6 +32,18 @@ resource "uptimepage_monitor_group" "dns" {
   tags                   = ["dns", "p0"]
 }
 
+# Four nameservers answer for the domain, so one of them failing is not yet an
+# outage. The group is down, and pages, only when every one fails; below that
+# its channels get a notice. For a quorum use down_rule = "count" with
+# down_count.
+resource "uptimepage_monitor_group" "nameservers" {
+  name              = "example.com nameservers"
+  alert_as_one      = true
+  alerts            = [{ channel_id = uptimepage_notification_channel.ops.id }]
+  down_rule         = "all"
+  below_rule_notice = true
+}
+
 resource "uptimepage_target" "ns" {
   name     = "example.com NS"
   interval = 300
@@ -58,6 +70,9 @@ resource "uptimepage_target" "ns" {
 - `alert_again` (Boolean) Whether a member that goes down while the group incident is open sends a message. Messages are coalesced to at most one a minute, naming every member down since the last one. Off, a later failure only adds a line to the incident's timeline. An acknowledgement stays either way.
 - `alert_as_one` (Boolean) Whether the group pages as one. On, a member's failure opens or joins the group incident, which pages this group's alerts and reminder; the members' own alerts, reminder and escalation policy stay quiet, and the group's tags stand in for theirs where channel tag rules match. Off, each monitor alerts on its own. A switch changes only failures that start after it: an incident open at the time ends the way it started.
 - `alerts` (Attributes List) Notification channels the group incident pages while the group alerts as one. They also receive its monitoring-stopped notices. While an escalation policy applies to the group (bound in the app or over the API, or the organization default), the policy pages its levels instead. (see [below for nested schema](#nestedatt--alerts))
+- `below_rule_notice` (Boolean) Whether the group's channels get one message when a member starts failing below the rule and one when it is back, while the group alerts as one. A notice, not an alert: nothing to acknowledge, no reminders, no escalation, and channels that page a person (PagerDuty, SMS) never get it. Off, nothing is sent below the rule; the member's incident is open in the app either way. Omit to leave it to the app; a new group starts with it on. Removing it keeps what it set. Needs a server with group rules.
+- `down_count` (Number) Members that must fail under `count`, from 1 to 1000; 1 is any member failing. A number above the members that count is capped when the group is judged, so no rule leaves a group unable to go down. Stored and not used under `all`. Omit to leave it to the app; a new group starts with 1. Removing it keeps the number it set. Needs a server with group rules.
+- `down_rule` (String) When the group is down: `count`, with at least `down_count` members failing at the same time, or `all`, with every member failing. Below the rule a failing member makes the group degraded, not down. The rule decides the group's state in the app and on every status page that shows the group. While the group alerts as one it also decides the alert: the group incident opens when the rule starts to be met and closes when it stops, and a change applies at once, so a rule the members failing now already meet opens the group incident and alerts, and one they no longer meet closes it with a recovery. Omit to set the rule in the app instead; a new group starts with `count`. Removing it keeps the rule it set, so set `count` to switch back. Needs a server with group rules.
 - `renotify_interval_secs` (Number) Seconds before the first reminder while the group incident stays unacknowledged; each further reminder waits twice as long, up to a day. 0 turns reminders off; otherwise at least 60.
 - `tags` (Set of String) Tags the members carry while the group alerts as one, in place of their own, for channel tag rules and the tag filter. A member's own `tags` attribute keeps its own tags, so it shows no drift.
 

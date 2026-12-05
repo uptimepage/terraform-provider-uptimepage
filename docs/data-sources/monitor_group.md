@@ -43,6 +43,9 @@ resource "uptimepage_target" "mx" {
 
 - `alert_again` (Boolean)
 - `alert_as_one` (Boolean) Whether the group pages as one.
+- `below_rule_notice` (Boolean) Whether the group's channels are told when a member fails below the rule.
+- `down_count` (Number) Members that must fail under `count`.
+- `down_rule` (String) When the group is down: `count`, with at least `down_count` members failing, or `all`.
 - `id` (String) Group id (UUID), for a target's `group_id`.
 - `member_count` (Number) Monitors in the group.
 - `renotify_interval_secs` (Number)

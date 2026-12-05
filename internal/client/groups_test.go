@@ -102,6 +102,62 @@ func TestUpdateGroup_SendsEmptyListsToClear(t *testing.T) {
 	}
 }
 
+// A rule that is set travels, and reads back as stored.
+func TestCreateGroup_SendsTheRule(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/groups" {
+			t.Errorf("got %s %s", r.Method, r.URL.Path)
+		}
+		body, _ := io.ReadAll(r.Body)
+		var in map[string]json.RawMessage
+		_ = json.Unmarshal(body, &in)
+		if string(in["down_rule"]) != `"all"` || string(in["down_count"]) != "3" || string(in["below_rule_notice"]) != "false" {
+			t.Errorf("body = %s", body)
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"id":"g1","name":"dns","alert_as_one":true,"down_rule":"all","down_count":3,"below_rule_notice":false,"alerts":[],"renotify_interval_secs":3600,"alert_again":true,"tags":[],"member_count":0,"failing_count":0,"open_incident_id":null}`))
+	}))
+	defer srv.Close()
+
+	c := New(srv.URL, "tok", "", srv.Client())
+	got, err := c.CreateGroup(context.Background(), MonitorGroupInput{
+		Name: "dns", AlertAsOne: true,
+		DownRule: new(DownRuleAll), DownCount: new(uint32(3)), BelowRuleNotice: new(false),
+	})
+	if err != nil {
+		t.Fatalf("CreateGroup: %v", err)
+	}
+	if got.DownRule != DownRuleAll || got.DownCount != 3 || got.BelowRuleNotice == nil || *got.BelowRuleNotice {
+		t.Errorf("decoded = %+v", got)
+	}
+}
+
+// A server that predates the rule refuses its keys, so an unset rule stays off
+// the wire, and that server's answer reads as no rule at all.
+func TestUpdateGroup_LeavesAnUnsetRuleOffTheWire(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var in map[string]json.RawMessage
+		_ = json.Unmarshal(body, &in)
+		for _, key := range []string{"down_rule", "down_count", "below_rule_notice"} {
+			if _, sent := in[key]; sent {
+				t.Errorf("%s sent: %s", key, body)
+			}
+		}
+		_, _ = w.Write([]byte(`{"id":"g1","name":"dns","alert_as_one":false,"alerts":[],"renotify_interval_secs":3600,"alert_again":true,"tags":[],"member_count":0}`))
+	}))
+	defer srv.Close()
+
+	c := New(srv.URL, "tok", "", srv.Client())
+	got, err := c.UpdateGroup(context.Background(), "g1", MonitorGroupInput{Name: "dns"})
+	if err != nil {
+		t.Fatalf("UpdateGroup: %v", err)
+	}
+	if got.DownRule != "" || got.DownCount != 0 || got.BelowRuleNotice != nil {
+		t.Errorf("decoded = %+v", got)
+	}
+}
+
 func TestListGroups_DecodesArray(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/groups" {

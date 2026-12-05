@@ -3,12 +3,12 @@
 page_title: "uptimepage_status_page_section Resource - uptimepage"
 subcategory: ""
 description: |-
-  Shows a monitor group on a status page as a live section: a heading with the members' combined state, and each member as its own component. The section mirrors the group, so a monitor that joins the group appears on the page and one that leaves it is taken off. A member already on the page moves into the section with its settings; manage a member's public name and order with uptimepage_status_page_component, which adopts the member's row. Members past the plan's public component limit stay off the page, and the apply warns. Destroying or replacing the section takes its members off the page; a component that adopted one comes back on the next apply. Owner-only.
+  Shows a monitor group on a status page as a live section: a heading with the group's state by its rule, and by default each member as its own component. The section mirrors the group, so a monitor that joins the group appears on the page and one that leaves it is taken off. A member already on the page moves into the section with its settings; manage a member's public name and order with uptimepage_status_page_component, which adopts the member's row. Members past the plan's public component limit stay off the page, and the apply warns. Destroying or replacing the section takes its members off the page; a component that adopted one comes back on the next apply. Owner-only.
 ---
 
 # uptimepage_status_page_section (Resource)
 
-Shows a monitor group on a status page as a live section: a heading with the members' combined state, and each member as its own component. The section mirrors the group, so a monitor that joins the group appears on the page and one that leaves it is taken off. A member already on the page moves into the section with its settings; manage a member's public name and order with uptimepage_status_page_component, which adopts the member's row. Members past the plan's public component limit stay off the page, and the apply warns. Destroying or replacing the section takes its members off the page; a component that adopted one comes back on the next apply. Owner-only.
+Shows a monitor group on a status page as a live section: a heading with the group's state by its rule, and by default each member as its own component. The section mirrors the group, so a monitor that joins the group appears on the page and one that leaves it is taken off. A member already on the page moves into the section with its settings; manage a member's public name and order with uptimepage_status_page_component, which adopts the member's row. Members past the plan's public component limit stay off the page, and the apply warns. Destroying or replacing the section takes its members off the page; a component that adopted one comes back on the next apply. Owner-only.
 
 ## Example Usage
 
@@ -22,11 +22,14 @@ resource "uptimepage_status_page" "public" {
 }
 
 # Show the group as a live section: its members follow the group onto and off
-# the page, under one heading with their combined state.
+# the page, under one heading with the group's state. "collapsed" draws one
+# card a reader can open to see the members; "hidden" leaves the card alone and
+# "shown", the default, a row per member.
 resource "uptimepage_status_page_section" "dns" {
   status_page_id = uptimepage_status_page.public.id
   group_id       = uptimepage_monitor_group.dns.id
   heading        = "DNS"
+  member_display = "collapsed"
 }
 
 # A member's own public name and order. The section already put the monitor
@@ -51,6 +54,7 @@ resource "uptimepage_status_page_component" "ns" {
 ### Optional
 
 - `heading` (String) Public heading, at most 50 characters. Leave it out to show the group's name; set one when that name is operator-facing.
+- `member_display` (String) How the page shows the members: `shown`, a row each under the heading; `collapsed`, one card with the group's state, day strip and uptime, which a reader can open to see the member rows; or `hidden`, the card alone. With `hidden` a member is never named on the page: an incident or a maintenance window on one names the heading, and the member's detail link stops answering there. Collapsed and hidden members still count toward the plan's public component limit. Omit to choose it in the page editor instead; a new section starts with `shown`. Removing it keeps what it set, so set `shown` to switch back. Needs a server with group rules.
 
 ### Read-Only
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -39,10 +40,11 @@ func newStatusPageSectionResource() resource.Resource {
 
 // statusPageSectionModel is the tfsdk view of a group shown on a page.
 type statusPageSectionModel struct {
-	ID      types.String `tfsdk:"id"`
-	PageID  types.String `tfsdk:"status_page_id"`
-	GroupID types.String `tfsdk:"group_id"`
-	Heading types.String `tfsdk:"heading"`
+	ID            types.String `tfsdk:"id"`
+	PageID        types.String `tfsdk:"status_page_id"`
+	GroupID       types.String `tfsdk:"group_id"`
+	Heading       types.String `tfsdk:"heading"`
+	MemberDisplay types.String `tfsdk:"member_display"`
 }
 
 func (r *statusPageSectionResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -58,7 +60,7 @@ func (r *statusPageSectionResource) Configure(_ context.Context, req resource.Co
 func (r *statusPageSectionResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	replace := []planmodifier.String{stringplanmodifier.RequiresReplace()}
 	resp.Schema = schema.Schema{
-		Description: "Shows a monitor group on a status page as a live section: a heading with the members' combined state, and each member as its own component. " +
+		Description: "Shows a monitor group on a status page as a live section: a heading with the group's state by its rule, and by default each member as its own component. " +
 			"The section mirrors the group, so a monitor that joins the group appears on the page and one that leaves it is taken off. " +
 			"A member already on the page moves into the section with its settings; manage a member's public name and order with uptimepage_status_page_component, which adopts the member's row. " +
 			"Members past the plan's public component limit stay off the page, and the apply warns. Destroying or replacing the section takes its members off the page; a component that adopted one comes back on the next apply. Owner-only.",
@@ -84,6 +86,19 @@ func (r *statusPageSectionResource) Schema(_ context.Context, _ resource.SchemaR
 				Optional:    true,
 				Description: "Public heading, at most 50 characters. Leave it out to show the group's name; set one when that name is operator-facing.",
 			},
+			"member_display": schema.StringAttribute{
+				Optional: true,
+				Computed: true,
+				Description: "How the page shows the members: `shown`, a row each under the heading; `collapsed`, one card with the group's state, day strip and uptime, which a reader can open to see the member rows; " +
+					"or `hidden`, the card alone. With `hidden` a member is never named on the page: an incident or a maintenance window on one names the heading, and the member's detail link stops answering there. " +
+					"Collapsed and hidden members still count toward the plan's public component limit. " +
+					"Omit to choose it in the page editor instead; a new section starts with `shown`. Removing it keeps what it set, so set `shown` to switch back. Needs a server with group rules.",
+				Validators: []validator.String{stringvalidator.OneOf(
+					client.MemberDisplayShown, client.MemberDisplayCollapsed, client.MemberDisplayHidden)},
+				// Not a default: members hidden in the page editor must not be named
+				// on the page by an apply that never mentions the setting.
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseNonNullStateForUnknown()},
+			},
 		},
 	}
 }
@@ -95,8 +110,9 @@ func (r *statusPageSectionResource) Create(ctx context.Context, req resource.Cre
 		return
 	}
 	got, err := r.api.CreateSection(ctx, plan.PageID.ValueString(), client.NewStatusPageSection{
-		GroupID: plan.GroupID.ValueString(),
-		Heading: optString(plan.Heading),
+		GroupID:       plan.GroupID.ValueString(),
+		Heading:       optString(plan.Heading),
+		MemberDisplay: plan.MemberDisplay.ValueString(),
 	})
 	if err != nil {
 		resp.Diagnostics.AddError("Add status page section failed", err.Error())
@@ -133,19 +149,26 @@ func (r *statusPageSectionResource) Read(ctx context.Context, req resource.ReadR
 }
 
 func (r *statusPageSectionResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var plan statusPageSectionModel
+	var plan, config statusPageSectionModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	// The member display goes as the configuration names it. The plan carries
+	// the one last read for a section whose config names none, and sending
+	// that would undo a choice made in the page editor since.
 	err := r.api.UpdateSection(ctx, plan.PageID.ValueString(), plan.ID.ValueString(),
-		client.StatusPageSectionUpdate{Heading: optString(plan.Heading)})
+		client.StatusPageSectionUpdate{Heading: optString(plan.Heading), MemberDisplay: config.MemberDisplay.ValueString()})
 	if err != nil {
 		resp.Diagnostics.AddError("Update status page section failed", err.Error())
 		return
 	}
-	// The heading is the only thing an update changes, and the API stores it
-	// as the plan reads once trimmed.
+	// The API stores what it was sent, the heading once trimmed, so state is
+	// the plan. A member display the plan left unknown has never been read.
+	if plan.MemberDisplay.IsUnknown() {
+		plan.MemberDisplay = types.StringNull()
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 }
 
@@ -192,9 +215,10 @@ func (r *statusPageSectionResource) findSection(ctx context.Context, pageID, sec
 // kept when it reads the same.
 func sectionToModel(prior statusPageSectionModel, s *client.StatusPageSection) statusPageSectionModel {
 	return statusPageSectionModel{
-		ID:      types.StringValue(s.ID),
-		PageID:  prior.PageID,
-		GroupID: types.StringValue(s.GroupID),
-		Heading: keepOpt(prior.Heading, s.Heading, false),
+		ID:            types.StringValue(s.ID),
+		PageID:        prior.PageID,
+		GroupID:       types.StringValue(s.GroupID),
+		Heading:       keepOpt(prior.Heading, s.Heading, false),
+		MemberDisplay: optStringOrNull(s.MemberDisplay),
 	}
 }

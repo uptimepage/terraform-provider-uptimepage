@@ -3,15 +3,20 @@ package provider
 import (
 	"context"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64default"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/uptimepage/terraform-provider-uptimepage/internal/client"
@@ -71,6 +76,39 @@ func (r *monitorGroupResource) Schema(_ context.Context, _ resource.SchemaReques
 					"the members' own alerts, reminder and escalation policy stay quiet, and the group's tags stand in for theirs where channel tag rules match. " +
 					"Off, each monitor alerts on its own. A switch changes only failures that start after it: an incident open at the time ends the way it started.",
 			},
+			"down_rule": schema.StringAttribute{
+				Optional: true,
+				Computed: true,
+				Description: "When the group is down: `count`, with at least `down_count` members failing at the same time, or `all`, with every member failing. " +
+					"Below the rule a failing member makes the group degraded, not down. The rule decides the group's state in the app and on every status page that shows the group. " +
+					"While the group alerts as one it also decides the alert: the group incident opens when the rule starts to be met and closes when it stops, " +
+					"and a change applies at once, so a rule the members failing now already meet opens the group incident and alerts, and one they no longer meet closes it with a recovery. " +
+					"Omit to set the rule in the app instead; a new group starts with `count`. Removing it keeps the rule it set, so set `count` to switch back. Needs a server with group rules.",
+				Validators: []validator.String{stringvalidator.OneOf(client.DownRuleCount, client.DownRuleAll)},
+				// Not a default: a rule set in the app survives an apply that names
+				// none, and a server that predates the rule is sent none.
+				// Not UseStateForUnknown: it copies a null left by an older provider
+				// into the plan, and the server answers with the group's rule.
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseNonNullStateForUnknown()},
+			},
+			"down_count": schema.Int64Attribute{
+				Optional: true,
+				Computed: true,
+				Description: "Members that must fail under `count`, from 1 to 1000; 1 is any member failing. " +
+					"A number above the members that count is capped when the group is judged, so no rule leaves a group unable to go down. Stored and not used under `all`. " +
+					"Omit to leave it to the app; a new group starts with 1. Removing it keeps the number it set. Needs a server with group rules.",
+				Validators:    []validator.Int64{int64validator.Between(1, client.MaxDownCount)},
+				PlanModifiers: []planmodifier.Int64{int64planmodifier.UseNonNullStateForUnknown()},
+			},
+			"below_rule_notice": schema.BoolAttribute{
+				Optional: true,
+				Computed: true,
+				Description: "Whether the group's channels get one message when a member starts failing below the rule and one when it is back, while the group alerts as one. " +
+					"A notice, not an alert: nothing to acknowledge, no reminders, no escalation, and channels that page a person (PagerDuty, SMS) never get it. " +
+					"Off, nothing is sent below the rule; the member's incident is open in the app either way. " +
+					"Omit to leave it to the app; a new group starts with it on. Removing it keeps what it set. Needs a server with group rules.",
+				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseNonNullStateForUnknown()},
+			},
 			"alerts": alertsAttribute("Notification channels the group incident pages while the group alerts as one. They also receive its monitoring-stopped notices. While an escalation policy applies to the group (bound in the app or over the API, or the organization default), the policy pages its levels instead."),
 			"renotify_interval_secs": schema.Int64Attribute{
 				Optional:    true,
@@ -103,7 +141,7 @@ func (r *monitorGroupResource) Create(ctx context.Context, req resource.CreateRe
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	in, d := plan.toInput(ctx)
+	in, d := plan.toInput(ctx, plan)
 	resp.Diagnostics.Append(d...)
 	if resp.Diagnostics.HasError() {
 		return
@@ -139,12 +177,13 @@ func (r *monitorGroupResource) Read(ctx context.Context, req resource.ReadReques
 }
 
 func (r *monitorGroupResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
-	var plan monitorGroupModel
+	var plan, config monitorGroupModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.Config.Get(ctx, &config)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	in, d := plan.toInput(ctx)
+	in, d := plan.toInput(ctx, config)
 	resp.Diagnostics.Append(d...)
 	if resp.Diagnostics.HasError() {
 		return
@@ -155,6 +194,7 @@ func (r *monitorGroupResource) Update(ctx context.Context, req resource.UpdateRe
 		return
 	}
 	next, d := monitorGroupToModel(ctx, plan, updated)
+	next.keepPlannedRule(plan)
 	resp.Diagnostics.Append(d...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &next)...)
 }

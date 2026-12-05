@@ -8,11 +8,24 @@ import (
 
 const groupsPath = "/api/v1/groups"
 
-// MonitorGroup is the read shape (`GroupView`).
+// Values of a group's `down_rule`.
+const (
+	DownRuleCount = "count"
+	DownRuleAll   = "all"
+)
+
+// MaxDownCount is the most members a rule can ask to fail.
+const MaxDownCount = 1000
+
+// MonitorGroup is the read shape (`GroupView`). A server that predates the
+// rule leaves DownRule empty, DownCount zero and BelowRuleNotice nil.
 type MonitorGroup struct {
 	ID                   string         `json:"id"`
 	Name                 string         `json:"name"`
 	AlertAsOne           bool           `json:"alert_as_one"`
+	DownRule             string         `json:"down_rule"`
+	DownCount            uint32         `json:"down_count"`
+	BelowRuleNotice      *bool          `json:"below_rule_notice"`
 	Alerts               []AlertBinding `json:"alerts"`
 	RenotifyIntervalSecs uint32         `json:"renotify_interval_secs"`
 	AlertAgain           bool           `json:"alert_again"`
@@ -21,10 +34,16 @@ type MonitorGroup struct {
 }
 
 // MonitorGroupInput is the POST and the PATCH body. Terraform holds the full
-// desired state, so every field travels on both.
+// desired state, so every field travels on both, except the rule: a nil
+// DownRule, DownCount or BelowRuleNotice is left out. A create reads that as
+// the default and an update as "keep", and a server that predates the rule
+// refuses the keys.
 type MonitorGroupInput struct {
 	Name                 string         `json:"name"`
 	AlertAsOne           bool           `json:"alert_as_one"`
+	DownRule             *string        `json:"down_rule,omitempty"`
+	DownCount            *uint32        `json:"down_count,omitempty"`
+	BelowRuleNotice      *bool          `json:"below_rule_notice,omitempty"`
 	Alerts               []AlertBinding `json:"alerts"`
 	RenotifyIntervalSecs uint32         `json:"renotify_interval_secs"`
 	AlertAgain           bool           `json:"alert_again"`
